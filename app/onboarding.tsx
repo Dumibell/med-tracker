@@ -503,7 +503,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 10,
   },
   slotDeleteButton: {
     marginLeft: 12,

@@ -18,7 +18,7 @@ export function TimePickerRow({ time, onChange }: Props) {
   return (
     <>
       <TouchableOpacity
-        style={styles.timeButton}
+        style={[styles.timeButton, { backgroundColor: colors.unchecked }]}
         onPress={() => setEditing(true)}
         hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
         accessibilityRole="button"
@@ -43,17 +43,19 @@ export function TimePickerRow({ time, onChange }: Props) {
 }
 
 const styles = StyleSheet.create({
-  // 줄마다 시각 글자 길이가 달라도("7:00 AM" / "10:00 PM") 오른쪽 끝이 맞게.
+  // iOS 시간 선택(compact)과 같은 테두리 없는 회색 알약 — "눌러서 시각을 바꾸는
+  // 곳"으로 익숙한 모양이다. 줄마다 글자 길이가 달라도 같은 폭이라 열이 맞는다.
   timeButton: {
     flexShrink: 0,
-    minWidth: 88,
-    paddingVertical: 8,
-    paddingLeft: 8,
-    alignItems: "flex-end",
+    minWidth: 96,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    alignItems: "center",
   },
   timeText: {
     fontSize: 16,
-    fontWeight: "600",
+    fontWeight: "500",
     fontVariant: ["tabular-nums"],
   },
 });

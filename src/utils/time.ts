@@ -2,16 +2,16 @@ import type { DoseSlot, DoseLog } from "../types";
 import { t, formatTime } from "../i18n";
 
 /**
- * Get icon name based on start hour
+ * Get icon name based on the slot's hour
  * 5 ≤ h < 11 → sunrise
  * 11 ≤ h < 16 → sun
  * 16 ≤ h < 21 → sunset
  * else → moon
  */
 export function getIconForTime(
-  startTime: string,
+  time: string,
 ): "sunrise" | "sun" | "sunset" | "moon" {
-  const hour = parseInt(startTime.split(":")[0], 10);
+  const hour = parseInt(time.split(":")[0], 10);
 
   if (hour >= 5 && hour < 11) return "sunrise";
   if (hour >= 11 && hour < 16) return "sun";
@@ -37,16 +37,73 @@ export function getCurrentMinutes(): number {
 
 /**
  * 시간이 순서를 정한다 — 수동 `order`는 두지 않는다. 같은 시각이 겹칠 수 있으므로
- * `end`, 그다음 `createdAt`까지 내려가는 tiebreaker로 순서를 못 박는다. 이게 없으면
- * 같은 시각 슬롯의 순서가 렌더마다 흔들린다.
+ * `createdAt` tiebreaker로 순서를 못 박는다. 이게 없으면 같은 시각 슬롯의 순서가
+ * 렌더마다 흔들린다.
  */
 export function sortSlotsByTime(slots: DoseSlot[]): DoseSlot[] {
   return [...slots].sort(
     (a, b) =>
-      timeToMinutes(a.start) - timeToMinutes(b.start) ||
-      timeToMinutes(a.end) - timeToMinutes(b.end) ||
+      timeToMinutes(a.time) - timeToMinutes(b.time) ||
       a.createdAt.localeCompare(b.createdAt),
   );
+}
+
+/** 다음 시간대 시각이 이만큼 안으로 다가오면 미리 먹을 수 있게 넘겨준다. */
+export const EARLY_DOSE_MINUTES = 60;
+/** 시간대 시각에서 이만큼 지나도 체크가 없으면 "챙기셨어요?"를 묻는다. */
+export const REMINDER_DELAY_MINUTES = 60;
+
+/**
+ * 복용일이 시작되는 시각(자정부터의 분). 하루는 자정이 아니라 첫 시간대 시각
+ * 1시간 전에 시작한다 — 새벽 1시에 먹은 취침 전 약은 전날 기록이고, 6시 반에
+ * 미리 먹은 7시 아침 약은 오늘 기록이다. 첫 시간대가 자정 직후면 자정에서 멈춘다.
+ */
+export function doseDayStartMinutes(slots: DoseSlot[]): number {
+  const first = sortSlotsByTime(slots)[0];
+  if (!first) return 0;
+  return Math.max(0, timeToMinutes(first.time) - EARLY_DOSE_MINUTES);
+}
+
+/** 지금이 속한 복용일 "YYYY-MM-DD". 복용일 시작 전이면 전날이다. */
+export function getDoseDay(slots: DoseSlot[], now: Date = new Date()): string {
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  return minutes < doseDayStartMinutes(slots)
+    ? formatDate(addDays(now, -1))
+    : formatDate(now);
+}
+
+/**
+ * 복용일의 "HH:MM"을 실제 시각으로. 복용일 시작보다 이른 시각은 이튿날 새벽이다
+ * (취침 전 약을 새벽 0:30에 먹었다고 고치면 그다음 날짜의 0:30).
+ */
+export function doseTimeToDate(
+  doseDay: string,
+  time: string,
+  slots: DoseSlot[],
+): Date {
+  const at = new Date(`${doseDay}T00:00:00`);
+  const minutes = timeToMinutes(time);
+  at.setHours(0, minutes, 0, 0);
+  if (minutes < doseDayStartMinutes(slots)) at.setDate(at.getDate() + 1);
+  return at;
+}
+
+/**
+ * 복용일 자정부터 몇 분 뒤에 이 시간대의 확인 알림을 보낼지. 시각 + 1시간이되,
+ * 다음 시간대 시각이 먼저 오면 그때 보낸다. 마지막 시간대는 이튿날로 넘어갈 수 있다.
+ */
+export function reminderMinutes(slot: DoseSlot, slots: DoseSlot[]): number {
+  const sorted = sortSlotsByTime(slots);
+  const next = sorted[sorted.findIndex((s) => s.id === slot.id) + 1];
+  const fire = doseDayMinutes(slot.time, slots) + REMINDER_DELAY_MINUTES;
+  if (!next) return fire;
+  return Math.min(fire, doseDayMinutes(next.time, slots));
+}
+
+// 복용일 기준 분: 복용일 시작보다 이른 시각은 이튿날로 본다.
+function doseDayMinutes(time: string, slots: DoseSlot[]): number {
+  const minutes = timeToMinutes(time);
+  return minutes < doseDayStartMinutes(slots) ? minutes + 24 * 60 : minutes;
 }
 
 /**
@@ -66,37 +123,39 @@ export function slotsForDate(slots: DoseSlot[], date: string): DoseSlot[] {
 }
 
 /**
- * Pick the currently active slot based on current time
- * 1. If now is within start-end of a slot, return that slot
- * 2. Otherwise, return the next upcoming slot
- * 3. If no upcoming slot, return the last slot
+ * 지금 차례인 시간대. 시간대는 자기 시각부터 다음 시간대 시각 전까지 차례다.
+ *
+ * 1. 복용일 안에서 시각이 지난 시간대 중 가장 늦은 것
+ * 2. 그게 이미 체크됐고 다음 시간대가 1시간 안이면, 다음 시간대(미리 먹기)
+ * 3. 아직 시각이 지난 시간대가 없으면(첫 시간대 1시간 전부터) 첫 시간대
+ *
+ * 체크가 안 된 시간대는 다음 시간대가 다가와도 계속 보여준다 — 놓친 약이 먼저다.
  */
-export function pickActiveSlot(slots: DoseSlot[]): DoseSlot | null {
+export function pickActiveSlot(
+  slots: DoseSlot[],
+  isTaken: (slotId: string) => boolean = () => false,
+  now: Date = new Date(),
+): DoseSlot | null {
   if (slots.length === 0) return null;
 
-  const sortedSlots = sortSlotsByTime(slots);
-  const now = getCurrentMinutes();
+  const sorted = sortSlotsByTime(slots);
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const current =
+    minutes < doseDayStartMinutes(slots) ? minutes + 24 * 60 : minutes;
 
-  // 1. Check if we're within any slot's time range
-  for (const slot of sortedSlots) {
-    const start = timeToMinutes(slot.start);
-    const end = timeToMinutes(slot.end);
+  const passed = sorted.filter((s) => doseDayMinutes(s.time, slots) <= current);
+  if (passed.length === 0) return sorted[0];
 
-    if (now >= start && now <= end) {
-      return slot;
-    }
+  const active = passed[passed.length - 1];
+  const next = sorted[passed.length];
+  if (
+    next &&
+    isTaken(active.id) &&
+    doseDayMinutes(next.time, slots) - current <= EARLY_DOSE_MINUTES
+  ) {
+    return next;
   }
-
-  // 2. Find next upcoming slot
-  for (const slot of sortedSlots) {
-    const start = timeToMinutes(slot.start);
-    if (start > now) {
-      return slot;
-    }
-  }
-
-  // 3. Return last slot
-  return sortedSlots[sortedSlots.length - 1];
+  return active;
 }
 
 /**

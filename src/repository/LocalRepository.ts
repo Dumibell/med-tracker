@@ -28,8 +28,8 @@ function normalizeSlot(raw: any): DoseSlot {
   return {
     id: raw.id,
     name: raw.name,
-    start: raw.start,
-    end: raw.end,
+    // 시간대가 시작~끝 범위였던 시절의 기록은 시작 시각을 그대로 시각으로 쓴다.
+    time: raw.time ?? raw.start,
     createdAt: raw.createdAt ?? raw.updatedAt,
     updatedAt: raw.updatedAt,
     ...(raw.deletedAt ? { deletedAt: raw.deletedAt } : {}),

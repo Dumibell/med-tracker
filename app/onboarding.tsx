@@ -22,9 +22,9 @@ import { TimePickerRow } from "../src/components/TimePickerRow";
 // 슬롯 이름은 만들어지는 순간 사용자 데이터가 된다 — 여기서 한 번 번역해 저장하고,
 // 이후 기기 언어가 바뀌어도 다시 번역하지 않는다(사용자가 고친 이름을 덮어쓸 수 없으므로).
 const DEFAULT_SLOTS = [
-  { nameKey: "slot.default.morning", start: "07:00", end: "09:00" },
-  { nameKey: "slot.default.evening", start: "18:00", end: "20:00" },
-  { nameKey: "slot.default.bedtime", start: "22:00", end: "23:00" },
+  { nameKey: "slot.default.morning", time: "07:00" },
+  { nameKey: "slot.default.evening", time: "18:00" },
+  { nameKey: "slot.default.bedtime", time: "22:00" },
 ] as const;
 
 const NAME_EXAMPLE_KEYS = [
@@ -43,8 +43,7 @@ function createDefaultSlot(index: number): DoseSlot {
     return {
       id: generateId(),
       name: t(defaults.nameKey),
-      start: defaults.start,
-      end: defaults.end,
+      time: defaults.time,
       createdAt: now,
       updatedAt: now,
     };
@@ -53,14 +52,12 @@ function createDefaultSlot(index: number): DoseSlot {
   // Generate sensible defaults for additional slots
   const baseHour = 8 + index * 4;
   const hour = baseHour % 24;
-  const startTime = `${String(hour).padStart(2, "0")}:00`;
-  const endTime = `${String((hour + 2) % 24).padStart(2, "0")}:00`;
+  const time = `${String(hour).padStart(2, "0")}:00`;
 
   return {
     id: generateId(),
     name: t("slot.default.nth", { n: index + 1 }),
-    start: startTime,
-    end: endTime,
+    time,
     createdAt: now,
     updatedAt: now,
   };
@@ -110,8 +107,7 @@ export default function Onboarding() {
         !before ||
         before.id !== slot.id ||
         before.name !== slot.name ||
-        before.start !== slot.start ||
-        before.end !== slot.end
+        before.time !== slot.time
       );
     });
   }, [slots, baseline]);
@@ -252,8 +248,8 @@ export default function Onboarding() {
     );
   }, [removedSlots, log, commitSave]);
 
-  const getIconName = (startTime: string) => {
-    const icon = getIconForTime(startTime);
+  const getIconName = (time: string) => {
+    const icon = getIconForTime(time);
     switch (icon) {
       case "sunrise":
         return "sunny-outline";
@@ -347,7 +343,7 @@ export default function Onboarding() {
               >
                 <View style={styles.slotIconContainer}>
                   <Ionicons
-                    name={getIconName(slot.start)}
+                    name={getIconName(slot.time)}
                     size={24}
                     color={colors.greenDark}
                   />
@@ -370,12 +366,8 @@ export default function Onboarding() {
                     placeholderTextColor={colors.textSecondary}
                   />
                   <TimePickerRow
-                    startTime={slot.start}
-                    endTime={slot.end}
-                    onStartChange={(time) =>
-                      handleSlotChange(index, "start", time)
-                    }
-                    onEndChange={(time) => handleSlotChange(index, "end", time)}
+                    time={slot.time}
+                    onChange={(time) => handleSlotChange(index, "time", time)}
                   />
                 </View>
                 {slots.length > 1 && (

@@ -3,7 +3,7 @@ import { repository } from "../repository";
 import { useAppResume } from "./useAppResume";
 import type { DoseSlot, DoseLog } from "../types";
 import {
-  getTodayDate,
+  getDoseDay,
   formatDate,
   calculateStreak,
   slotsForDate,
@@ -35,9 +35,14 @@ export function useSlots() {
 export function useTodayLog(slots: DoseSlot[]) {
   const [log, setLog] = useState<DoseLog | null>(null);
   const [loading, setLoading] = useState(true);
-  // "오늘"은 렌더 시점에 굳으면 안 된다. 앱이 자정을 넘겨 백그라운드에 있었다면
-  // 어제 날짜가 그대로 남아, 돌아와서 체크한 약이 어제 로그에 기록된다.
-  const [today, setToday] = useState(getTodayDate);
+  // "오늘"은 복용일이다 — 첫 시간대 1시간 전에 바뀐다(getDoseDay). 렌더 시점에
+  // 굳으면 안 된다. 앱이 그 경계를 넘겨 백그라운드에 있었다면 지난 복용일이 그대로
+  // 남아, 돌아와서 체크한 약이 엉뚱한 날 로그에 기록된다. 슬롯이 늦게 로드되거나
+  // 첫 시간대가 바뀌어도 경계가 달라지므로 다시 구한다.
+  const [today, setToday] = useState(() => getDoseDay(slots));
+  useEffect(() => {
+    setToday(getDoseDay(slots));
+  }, [slots]);
 
   const loadLog = useCallback(async () => {
     const data = await repository.getLog(today);
@@ -53,9 +58,9 @@ export function useTodayLog(slots: DoseSlot[]) {
     useCallback(() => {
       // 날짜가 넘어갔으면 setToday가 loadLog를 새로 만들어 위 effect가 다시
       // 읽는다. 같은 날이면 state가 바뀌지 않으니 여기서 직접 다시 읽는다.
-      setToday(getTodayDate());
+      setToday(getDoseDay(slots));
       loadLog();
-    }, [loadLog]),
+    }, [slots, loadLog]),
   );
 
   const toggleDose = useCallback(
@@ -88,6 +93,8 @@ export function useTodayLog(slots: DoseSlot[]) {
   ).length;
 
   return {
+    /** 지금 복용일 "YYYY-MM-DD". */
+    date: today,
     log,
     loading,
     toggleDose,
@@ -103,7 +110,7 @@ export function useStreak(slots: DoseSlot[]) {
 
   useEffect(() => {
     const loadStreak = async () => {
-      const today = getTodayDate();
+      const today = getDoseDay(slots);
       const thirtyDaysAgo = new Date();
       thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 

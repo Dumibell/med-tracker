@@ -12,6 +12,7 @@ import {
   formatClockTime,
   dateToClock,
   getTodayDate,
+  doseTimeToDate,
 } from "../utils/time";
 import { TimeSheet } from "./TimeSheet";
 
@@ -23,8 +24,8 @@ type Props = {
   onChanged?: () => void;
 };
 
-function iconName(start: string) {
-  switch (getIconForTime(start)) {
+function iconName(time: string) {
+  switch (getIconForTime(time)) {
     case "sunrise":
       return "sunny-outline" as const;
     case "sun":
@@ -75,26 +76,24 @@ export function DayRecord({ date, slots, onChanged }: Props) {
   const handleTimeConfirm = useCallback(
     async (time: string) => {
       if (!timeSlot) return;
-      const [hours, minutes] = time.split(":").map(Number);
-      const at = new Date(`${date}T00:00:00`);
-      at.setHours(hours, minutes, 0, 0);
-
+      // 복용일 시작보다 이른 시각(새벽)은 이튿날 새벽으로 남긴다.
+      const at = doseTimeToDate(date, time, slots);
       await repository.setDose(date, timeSlot, true, at.toISOString());
       setTimeSlot(null);
       await reload();
     },
-    [date, timeSlot, reload],
+    [date, timeSlot, slots, reload],
   );
 
   const daySlots = slotsForDate(slots, date);
   const completed = daySlots.filter((s) => log?.entries[s.id]?.taken).length;
 
-  // 시각 시트의 초기값: 이미 넣은 시각이 있으면 그것, 없으면 그 시간대의 시작 시각.
+  // 시각 시트의 초기값: 이미 넣은 시각이 있으면 그것, 없으면 그 시간대의 시각.
   const timeSlotObj = timeSlot ? daySlots.find((s) => s.id === timeSlot) : null;
   const timeSlotAt = timeSlot ? log?.entries[timeSlot]?.at : undefined;
   const initialTime = timeSlotAt
     ? dateToClock(new Date(timeSlotAt))
-    : (timeSlotObj?.start ?? "12:00");
+    : (timeSlotObj?.time ?? "12:00");
   // 오늘을 정정할 땐 아직 오지 않은 시각을 막는다. 지난 날은 하루 전체가 열려 있다.
   const isToday = date === getTodayDate();
 
@@ -127,7 +126,7 @@ export function DayRecord({ date, slots, onChanged }: Props) {
               ? entry?.at
                 ? t("main.takenAt", { time: formatTime(new Date(entry.at)) })
                 : t("dateEdit.markedTaken")
-              : `${formatClockTime(slot.start)} – ${formatClockTime(slot.end)}`;
+              : formatClockTime(slot.time);
 
             return (
               <View
@@ -135,7 +134,7 @@ export function DayRecord({ date, slots, onChanged }: Props) {
                 style={[styles.dose, { borderColor: colors.border }]}
               >
                 <Ionicons
-                  name={iconName(slot.start)}
+                  name={iconName(slot.time)}
                   size={20}
                   color={colors.greenDark}
                 />

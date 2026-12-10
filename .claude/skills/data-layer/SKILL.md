@@ -15,8 +15,7 @@ UI는 저장소 구현을 직접 모른다. 반드시 `MedRepository` 인터페�
 type DoseSlot = {
   id: string; // uuid, 고정
   name: string; // 유저 지정 ("아침", "취침 전" 등)
-  start: string; // "HH:MM"
-  end: string; // "HH:MM"
+  time: string; // "HH:MM" — 이 시각부터 다음 시간대 시각 전까지가 이 시간대 차례
   createdAt: string; // ISO — 정렬 tiebreaker 겸 동기화용
   updatedAt: string; // ISO
   deletedAt?: string; // 소프트 삭제
@@ -53,9 +52,8 @@ interface MedRepository {
 
 수동 순서를 저장하지 않는다. **시간이 순서를 정한다.** 항상 아래로 정렬해서 표시하고(큰 원 아래 점 인디케이터 순서도 이걸 따른다), 새 슬롯은 시간에 맞는 자리에 자동 삽입된다.
 
-1. `start` 오름차순
-2. 같으면 → `end` 오름차순
-3. 그것도 같으면 → `createdAt`(추가 순서)
+1. `time` 오름차순
+2. 같으면 → `createdAt`(추가 순서)
 
 마지막 tiebreaker 덕분에 동시각 항목도 렌더마다 안 흔들리고, "같은 시간이면 먼저 추가한 게 앞"이라는 예측 가능한 규칙이 된다. (`order` 필드는 두지 않는다. 추후 수동 재정렬이 필요해지면 그때 도입.)
 
@@ -63,19 +61,29 @@ interface MedRepository {
 const toMin = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 slots.sort(
   (a, b) =>
-    toMin(a.start) - toMin(b.start) ||
-    toMin(a.end) - toMin(b.end) ||
-    a.createdAt.localeCompare(b.createdAt),
+    toMin(a.time) - toMin(b.time) || a.createdAt.localeCompare(b.createdAt),
 );
 ```
 
+## 복용일 (getDoseDay)
+
+하루는 자정이 아니라 **첫 시간대 시각 1시간 전**에 시작한다(첫 시간대가 자정 직후면 자정). 그 전은 전날 복용일이다. 새벽 1시에 먹은 취침 전 약은 전날 기록, 6시 반에 미리 먹은 7시 아침 약은 오늘 기록이 된다. 메인의 "오늘" 로그·점·요약, 알림 날짜가 모두 복용일 기준이다.
+
+복용일의 "HH:MM"을 실제 시각으로 바꿀 땐 `doseTimeToDate`를 쓴다 — 복용일 시작보다 이른 시각은 이튿날 새벽이다.
+
 ## 활성 슬롯 선택 (pickActive)
 
-앱을 켜면 현재 시각에 해당하는 항목이 자동 선택돼 큰 원에 뜬다.
+앱을 켜면 지금 차례인 항목이 자동 선택돼 큰 원에 뜬다. 시간대는 자기 시각부터 다음 시간대 시각 전까지 차례다.
 
-1. `start ≤ now ≤ end`인 항목이 있으면 그 항목
-2. 없으면 아직 안 온 항목 중 `start`가 가장 가까운 것(다음 차례)
-3. 그것도 없으면 마지막 항목
+1. 복용일 안에서 시각이 지난 항목 중 가장 늦은 것
+2. 그게 이미 체크됐고 다음 항목이 1시간 안이면 다음 항목(미리 먹기)
+3. 시각이 지난 항목이 없으면(첫 시간대 1시간 전부터) 첫 항목
+
+체크 안 된 항목은 다음 항목이 다가와도 계속 보여준다 — 놓친 약이 먼저다.
+
+## 확인 알림 (reminderMinutes)
+
+시간대 시각 + 1시간까지 체크가 없으면 묻는다. 다음 시간대 시각이 그보다 먼저면 그때. 마지막 시간대는 자정을 넘길 수 있다.
 
 ## 연속 기록 (streak)
 

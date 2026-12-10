@@ -44,13 +44,12 @@ export const en: EnDict = {
   "relative.hoursAgo_one": "{count} hour ago",
   "relative.hoursAgo": "{count} hours ago",
 
-  "timeSheet.start": "Start time",
-  "timeSheet.end": "End time",
+  "timeSheet.time": "Dose time",
   "timeSheet.edit": "Edit time",
 
   "onboarding.header": "Dose schedule",
   "onboarding.subheader":
-    "How many times a day do you take it?\nSet each dose window.",
+    "How many times a day do you take it?\nSet a time for each dose.",
   "onboarding.countLabel": "Doses per day",
   "onboarding.namePlaceholder": "e.g. {example}",
   "onboarding.save": "Save",

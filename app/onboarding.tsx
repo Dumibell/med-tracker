@@ -488,26 +488,30 @@ const styles = StyleSheet.create({
   },
   slotRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     paddingVertical: 16,
     borderTopWidth: 1,
   },
   slotIconContainer: {
-    width: 40,
-    height: 40,
+    width: 32,
     justifyContent: "center",
     alignItems: "center",
-    marginRight: 12,
+    marginRight: 10,
   },
+  // 이름과 시각이 한 줄: 시각은 이름 오른쪽에 테두리 없는 글자로 둔다.
   slotContent: {
     flex: 1,
-    gap: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   slotDeleteButton: {
-    marginLeft: 8,
+    marginLeft: 12,
     padding: 4,
   },
   slotNameInput: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 16,
     fontWeight: "500",
     paddingVertical: 8,

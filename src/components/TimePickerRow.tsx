@@ -10,7 +10,7 @@ type Props = {
   onChange: (time: string) => void;
 };
 
-/** 시간대의 시각 하나. 눌러서 시간 휠로 바꾼다. */
+/** 시간대의 시각 하나. 이름 옆의 글자를 눌러 시간 휠로 바꾼다. */
 export function TimePickerRow({ time, onChange }: Props) {
   const colors = useColors();
   const [editing, setEditing] = useState(false);
@@ -18,11 +18,10 @@ export function TimePickerRow({ time, onChange }: Props) {
   return (
     <>
       <TouchableOpacity
-        style={[
-          styles.timeButton,
-          { borderColor: colors.border, backgroundColor: colors.surface },
-        ]}
+        style={styles.timeButton}
         onPress={() => setEditing(true)}
+        hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+        accessibilityRole="button"
       >
         <Text style={[styles.timeText, { color: colors.text }]}>
           {formatClockTime(time)}
@@ -44,16 +43,17 @@ export function TimePickerRow({ time, onChange }: Props) {
 }
 
 const styles = StyleSheet.create({
+  // 줄마다 시각 글자 길이가 달라도("7:00 AM" / "10:00 PM") 오른쪽 끝이 맞게.
   timeButton: {
-    alignSelf: "flex-start",
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderWidth: 1,
-    borderRadius: 8,
-    alignItems: "center",
+    flexShrink: 0,
+    minWidth: 88,
+    paddingVertical: 8,
+    paddingLeft: 8,
+    alignItems: "flex-end",
   },
   timeText: {
-    fontSize: 15,
-    fontWeight: "500",
+    fontSize: 16,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
 });

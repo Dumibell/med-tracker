@@ -1,8 +1,7 @@
 export type DoseSlot = {
   id: string;
   name: string;
-  start: string; // "HH:MM"
-  end: string; // "HH:MM"
+  time: string; // "HH:MM" — 이 시각부터 다음 시간대 시각 전까지가 이 시간대 차례
   createdAt: string; // ISO — 정렬 tiebreaker 겸 "언제부터 있던 슬롯인지"의 기준
   updatedAt: string; // ISO
   deletedAt?: string; // soft delete

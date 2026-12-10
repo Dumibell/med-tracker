@@ -8,22 +8,19 @@ import {
   getIconForTime,
   addDays,
   formatDate,
+  getDoseDay,
+  doseTimeToDate,
+  reminderMinutes,
 } from "./time";
 import type { DoseSlot, DoseLog } from "../types";
 
 const iso = (date: string) => `${date}T09:00:00.000Z`;
 
-function slot(
-  id: string,
-  start: string,
-  end: string,
-  createdAt = "2026-06-01",
-): DoseSlot {
+function slot(id: string, time: string, createdAt = "2026-06-01"): DoseSlot {
   return {
     id,
     name: id,
-    start,
-    end,
+    time,
     createdAt: iso(createdAt),
     updatedAt: iso(createdAt),
   };
@@ -78,20 +75,20 @@ describe("addDays", () => {
 });
 
 describe("sortSlotsByTime", () => {
-  it("orders by start, then end, then createdAt", () => {
-    const noon = slot("noon", "12:00", "14:00");
-    const laterAdded = slot("later", "08:00", "09:00", "2026-06-05");
-    const earlierAdded = slot("earlier", "08:00", "09:00", "2026-06-01");
+  it("orders by time, then createdAt", () => {
+    const noon = slot("noon", "12:00");
+    const laterAdded = slot("later", "08:00", "2026-06-05");
+    const earlierAdded = slot("earlier", "08:00", "2026-06-01");
 
     const result = sortSlotsByTime([noon, laterAdded, earlierAdded]);
 
-    // 같은 08:00–09:00 두 슬롯은 추가 순서(createdAt)로, 점심은 시작이 늦어 뒤로.
+    // 같은 08:00 두 슬롯은 추가 순서(createdAt)로, 점심은 시각이 늦어 뒤로.
     expect(result.map((s) => s.id)).toEqual(["earlier", "later", "noon"]);
   });
 
   it("is stable regardless of input order", () => {
-    const a = slot("a", "08:00", "09:00", "2026-06-01");
-    const b = slot("b", "08:00", "09:00", "2026-06-05");
+    const a = slot("a", "08:00", "2026-06-01");
+    const b = slot("b", "08:00", "2026-06-05");
     expect(sortSlotsByTime([b, a]).map((s) => s.id)).toEqual(["a", "b"]);
     expect(sortSlotsByTime([a, b]).map((s) => s.id)).toEqual(["a", "b"]);
   });
@@ -99,8 +96,8 @@ describe("sortSlotsByTime", () => {
 
 describe("slotsForDate", () => {
   it("excludes slots created after the date", () => {
-    const existing = slot("old", "08:00", "09:00", "2026-06-01");
-    const added = slot("new", "20:00", "21:00", "2026-07-15");
+    const existing = slot("old", "08:00", "2026-06-01");
+    const added = slot("new", "20:00", "2026-07-15");
 
     expect(
       slotsForDate([existing, added], "2026-07-10").map((s) => s.id),
@@ -112,7 +109,7 @@ describe("slotsForDate", () => {
 
   it("excludes soft-deleted slots", () => {
     const deleted: DoseSlot = {
-      ...slot("x", "08:00", "09:00"),
+      ...slot("x", "08:00"),
       deletedAt: iso("2026-07-01"),
     };
     expect(slotsForDate([deleted], "2026-07-10")).toEqual([]);
@@ -120,24 +117,45 @@ describe("slotsForDate", () => {
 });
 
 describe("pickActiveSlot", () => {
-  afterEach(() => jest.useRealTimers());
+  const morning = slot("morning", "07:00");
+  const evening = slot("evening", "18:00");
+  const bedtime = slot("bedtime", "22:00");
+  const slots = [bedtime, morning, evening];
+  const at = (time: string) => new Date(`2026-07-15T${time}:00`);
+  const none = () => false;
+  const taken =
+    (...ids: string[]) =>
+    (id: string) =>
+      ids.includes(id);
 
-  const morning = slot("morning", "08:00", "09:00");
-  const evening = slot("evening", "18:00", "20:00");
-
-  it("picks the slot whose range contains now", () => {
-    jest.useFakeTimers().setSystemTime(new Date("2026-07-15T08:30:00"));
-    expect(pickActiveSlot([evening, morning])?.id).toBe("morning");
+  it("keeps a slot current until the next slot's time", () => {
+    expect(pickActiveSlot(slots, none, at("07:00"))?.id).toBe("morning");
+    expect(pickActiveSlot(slots, none, at("15:00"))?.id).toBe("morning");
+    expect(pickActiveSlot(slots, none, at("18:00"))?.id).toBe("evening");
   });
 
-  it("picks the next upcoming slot when none is active", () => {
-    jest.useFakeTimers().setSystemTime(new Date("2026-07-15T10:00:00"));
-    expect(pickActiveSlot([morning, evening])?.id).toBe("evening");
+  it("carries the last slot past midnight", () => {
+    expect(pickActiveSlot(slots, none, at("01:00"))?.id).toBe("bedtime");
+    expect(pickActiveSlot(slots, none, at("05:59"))?.id).toBe("bedtime");
   });
 
-  it("falls back to the last slot when all are past", () => {
-    jest.useFakeTimers().setSystemTime(new Date("2026-07-15T23:00:00"));
-    expect(pickActiveSlot([morning, evening])?.id).toBe("evening");
+  it("shows the first slot from an hour before its time", () => {
+    expect(pickActiveSlot(slots, none, at("06:00"))?.id).toBe("morning");
+    expect(pickActiveSlot(slots, none, at("06:30"))?.id).toBe("morning");
+  });
+
+  it("moves to the next slot early once the current one is taken", () => {
+    expect(pickActiveSlot(slots, taken("morning"), at("17:10"))?.id).toBe(
+      "evening",
+    );
+    // 1시간보다 멀면 아직 아침이다.
+    expect(pickActiveSlot(slots, taken("morning"), at("16:30"))?.id).toBe(
+      "morning",
+    );
+  });
+
+  it("keeps an untaken slot even when the next one is near", () => {
+    expect(pickActiveSlot(slots, none, at("17:30"))?.id).toBe("morning");
   });
 
   it("returns null for an empty list", () => {
@@ -145,8 +163,62 @@ describe("pickActiveSlot", () => {
   });
 });
 
+describe("getDoseDay", () => {
+  const slots = [slot("morning", "07:00"), slot("bedtime", "22:00")];
+
+  it("starts the dose day an hour before the first slot", () => {
+    expect(getDoseDay(slots, new Date("2026-07-15T05:59:00"))).toBe(
+      "2026-07-14",
+    );
+    expect(getDoseDay(slots, new Date("2026-07-15T06:00:00"))).toBe(
+      "2026-07-15",
+    );
+  });
+
+  it("starts at midnight when the first slot is just after it", () => {
+    expect(
+      getDoseDay([slot("early", "00:30")], new Date("2026-07-15T00:10:00")),
+    ).toBe("2026-07-15");
+  });
+});
+
+describe("doseTimeToDate", () => {
+  const slots = [slot("morning", "07:00"), slot("bedtime", "22:00")];
+
+  it("places times before the dose day start on the next calendar day", () => {
+    const at = doseTimeToDate("2026-07-14", "00:30", slots);
+    expect(formatDate(at)).toBe("2026-07-15");
+    expect(at.getHours()).toBe(0);
+    expect(at.getMinutes()).toBe(30);
+  });
+
+  it("keeps other times on the dose day", () => {
+    const at = doseTimeToDate("2026-07-14", "22:15", slots);
+    expect(formatDate(at)).toBe("2026-07-14");
+    expect(at.getHours()).toBe(22);
+  });
+});
+
+describe("reminderMinutes", () => {
+  const morning = slot("morning", "07:00");
+  const noon = slot("noon", "07:30");
+  const bedtime = slot("bedtime", "23:30");
+
+  it("fires an hour after the slot time", () => {
+    expect(reminderMinutes(morning, [morning, bedtime])).toBe(8 * 60);
+  });
+
+  it("fires at the next slot's time when that comes first", () => {
+    expect(reminderMinutes(morning, [morning, noon])).toBe(7 * 60 + 30);
+  });
+
+  it("lets the last slot's reminder run past midnight", () => {
+    expect(reminderMinutes(bedtime, [morning, bedtime])).toBe(24 * 60 + 30);
+  });
+});
+
 describe("calculateStreak", () => {
-  const slots = [slot("m", "08:00", "09:00"), slot("e", "18:00", "20:00")];
+  const slots = [slot("m", "08:00"), slot("e", "18:00")];
 
   it("counts consecutive days where every due slot was taken", () => {
     const logs = [
@@ -169,8 +241,8 @@ describe("calculateStreak", () => {
 
   it("does not judge the past with slots created later", () => {
     const withNewSlot = [
-      slot("m", "08:00", "09:00", "2026-06-01"),
-      slot("new", "20:00", "21:00", "2026-07-15"), // 오늘 추가된 슬롯
+      slot("m", "08:00", "2026-06-01"),
+      slot("new", "20:00", "2026-07-15"), // 오늘 추가된 슬롯
     ];
     const logs = [
       log("2026-07-13", ["m"]), // 그날엔 m만 있었으니 m만 먹으면 완료

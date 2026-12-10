@@ -1,11 +1,11 @@
 import * as Notifications from "expo-notifications";
 import type { DoseSlot, DoseLog } from "./types";
 import {
-  timeToMinutes,
   addDays,
   formatDate,
   slotsForDate,
-  getTodayDate,
+  getDoseDay,
+  reminderMinutes,
 } from "./utils/time";
 import { t } from "./i18n";
 
@@ -53,28 +53,31 @@ export async function reconcileReminders(
   await Notifications.cancelAllScheduledNotificationsAsync();
 
   const now = new Date();
-  const todayStr = formatDate(now);
+  // 날짜는 복용일 기준이다 — 새벽 1시라면 아직 어제 복용일이다.
+  const doseToday = new Date(`${getDoseDay(slots, now)}T00:00:00`);
   let scheduled = 0;
 
   for (let offset = 0; offset <= MAX_DAYS_AHEAD; offset++) {
     if (scheduled >= MAX_SCHEDULED) break;
 
-    const date = addDays(now, offset);
+    const date = addDays(doseToday, offset);
     const dateStr = formatDate(date);
-    const isToday = dateStr === todayStr;
+    const daySlots = slotsForDate(slots, dateStr);
 
     // 그날 존재한 슬롯만(시간순). 미래엔 현재 슬롯이 다 포함된다.
-    for (const slot of slotsForDate(slots, dateStr)) {
+    for (const slot of daySlots) {
       if (scheduled >= MAX_SCHEDULED) break;
 
+      // 시각 + 1시간, 다음 시간대가 먼저 오면 그때. 자정을 넘기면 이튿날로 흐른다.
       const fireDate = new Date(date);
-      fireDate.setHours(0, timeToMinutes(slot.end), 0, 0);
+      fireDate.setHours(0, reminderMinutes(slot, daySlots), 0, 0);
 
-      // 이미 지난 시각은 건너뛴다(오늘만 해당).
+      // 이미 지난 시각은 건너뛴다.
       if (fireDate.getTime() <= now.getTime()) continue;
 
-      // 오늘 이미 먹은 슬롯은 다시 알리지 않는다. 미래는 taken을 알 수 없어 다 건다.
-      if (isToday && (log?.entries[slot.id]?.taken ?? false)) continue;
+      // 이미 먹은 슬롯은 다시 알리지 않는다. 미래는 taken을 알 수 없어 다 건다.
+      if (log?.date === dateStr && (log.entries[slot.id]?.taken ?? false))
+        continue;
 
       await Notifications.scheduleNotificationAsync({
         content: {
@@ -104,12 +107,14 @@ export type NotificationTarget =
  */
 export function notificationTarget(
   response: Notifications.NotificationResponse | null,
+  /** 지금의 복용일. 이 날의 알림이면 메인으로 보낸다. */
+  doseDay: string,
 ): NotificationTarget | null {
   const data = response?.notification?.request?.content?.data as
     { slotId?: string; date?: string } | undefined;
   if (!data?.slotId || !data?.date) return null;
 
-  return data.date === getTodayDate()
+  return data.date === doseDay
     ? { kind: "today", slotId: data.slotId }
     : { kind: "past", date: data.date, slotId: data.slotId };
 }

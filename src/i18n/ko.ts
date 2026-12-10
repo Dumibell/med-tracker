@@ -34,13 +34,12 @@ export const ko = {
   "relative.minutesAgo": "{count}분 전",
   "relative.hoursAgo": "{count}시간 전",
 
-  "timeSheet.start": "시작 시각",
-  "timeSheet.end": "종료 시각",
+  "timeSheet.time": "복용 시각",
   "timeSheet.edit": "시각 수정",
 
   "onboarding.header": "복용 시간대",
   "onboarding.subheader":
-    "하루에 몇 번 약을 드시나요?\n각 복용 시간대를 설정해주세요.",
+    "하루에 몇 번 약을 드시나요?\n각 복용 시각을 정해주세요.",
   "onboarding.countLabel": "하루 복용 횟수",
   "onboarding.namePlaceholder": "예: {example}",
   "onboarding.save": "저장하기",

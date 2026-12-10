@@ -36,6 +36,7 @@ import {
   formatTimeDisplay,
   formatRelativeTime,
   getTodayDate,
+  doseTimeToDate,
   dateToClock,
 } from "../src/utils/time";
 
@@ -57,8 +58,20 @@ export default function MainScreen() {
   const colors = useColors();
   const isLight = useColorScheme() !== "dark";
   const { slots, loading: slotsLoading, refreshSlots } = useSlots();
-  const { log, toggleDose, updateDoseTime, completedCount, refreshLog } =
-    useTodayLog(slots);
+  const {
+    date: doseDay,
+    log,
+    loading: logLoading,
+    toggleDose,
+    updateDoseTime,
+    completedCount,
+    refreshLog,
+  } = useTodayLog(slots);
+  // 지금 차례는 체크 여부로도 갈린다(이미 먹었으면 다음 시간대를 미리 보여준다).
+  const pickActive = useCallback(
+    () => pickActiveSlot(slots, (id) => log?.entries[id]?.taken ?? false),
+    [slots, log],
+  );
   const { streak } = useStreak(slots);
 
   const [selectedSlot, setSelectedSlot] = useState<DoseSlot | null>(null);
@@ -131,14 +144,15 @@ export default function MainScreen() {
   // Auto-select active slot on load. 알림으로 특정 슬롯을 보러 왔으면(slotParam)
   // 그 처리에 양보한다 — 여기서 현재 시각 슬롯을 먼저 깔면 알림 슬롯이 잠깐
   // 깜빡였다 바뀐다.
+  // 로그를 기다리는 건 "이미 먹었으면 다음 시간대"를 판단하려면 체크 여부가 필요해서다.
   useEffect(() => {
-    if (slotParam) return;
+    if (slotParam || logLoading) return;
     if (slots.length > 0 && !selectedSlot) {
-      const active = pickActiveSlot(slots);
+      const active = pickActive();
       autoPicked.current = active?.id ?? null;
       setSelectedSlot(active);
     }
-  }, [slots, selectedSlot, slotParam]);
+  }, [slots, selectedSlot, slotParam, logLoading, pickActive]);
 
   // 알림을 눌러 들어왔으면(params.slot) 그 시간대를 선택한다 — 현재 시각이 고른
   // 슬롯보다 우선. 한 번만 반영하고, 이후 사용자가 스와이프로 옮긴 걸 되돌리지
@@ -169,12 +183,12 @@ export default function MainScreen() {
 
       if (slotParam) return;
 
-      const active = pickActiveSlot(slots);
+      const active = pickActive();
       if (active && active.id !== autoPicked.current) {
         autoPicked.current = active.id;
         setSelectedSlot(active);
       }
-    }, [slots, refreshSlots, slotParam]),
+    }, [pickActive, refreshSlots, slotParam]),
   );
 
   // Keep the selected slot pointing at the *latest* object whenever slots
@@ -184,7 +198,7 @@ export default function MainScreen() {
     setSelectedSlot((prev) => {
       if (!prev) return prev;
       const fresh = slots.find((s) => s.id === prev.id);
-      return fresh ?? pickActiveSlot(slots);
+      return fresh ?? pickActive();
     });
   }, [slots]);
 
@@ -326,13 +340,10 @@ export default function MainScreen() {
       setTimeEditVisible(false);
       if (!selectedSlot) return;
 
-      const [hours, minutes] = time.split(":").map(Number);
-      const at = new Date(`${getTodayDate()}T00:00:00`);
-      at.setHours(hours, minutes, 0, 0);
-
+      const at = doseTimeToDate(doseDay, time, slots);
       await updateDoseTime(selectedSlot.id, at.toISOString());
     },
-    [selectedSlot, updateDoseTime],
+    [selectedSlot, updateDoseTime, doseDay, slots],
   );
 
   const isSlotCompleted = (slotId: string) => {
@@ -662,7 +673,11 @@ export default function MainScreen() {
         initialTime={dateToClock(
           selectedEntry?.at ? new Date(selectedEntry.at) : new Date(),
         )}
-        maximumTime={dateToClock(new Date())}
+        // 자정을 넘긴 복용일(새벽에 어제 취침 전을 고칠 때)은 "HH:MM" 상한으로
+        // 표현할 수 없어 막지 않는다.
+        maximumTime={
+          doseDay === getTodayDate() ? dateToClock(new Date()) : undefined
+        }
         onConfirm={handleTimeEditConfirm}
         onCancel={() => setTimeEditVisible(false)}
       />
